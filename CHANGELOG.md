@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Added
+- `gtr dev` starts changes in an interpreter (ADR-0013). `--mode tiered` (the default):
+  - A change runs from source at once, about half a second in the spike. `go build` runs in
+    the background and the native build takes over when it is ready.
+  - The module being developed, the packages edited lately (kept in `~/.gtr/dev/hot`, for
+    14 days) and the project's generic packages run from source, with everything that
+    imports them.
+  - The rest of the project and every dependency are compiled into a host program,
+    `~/.gtr/dev/hosts/<key>`. It is built on the `gtr-devhost` engine (ixgo), which is
+    installed into `~/.gtr/dev/engine` (`GTR_DEVHOST` picks another source). The host is
+    rebuilt only when the compiled part changes; until then `go build` serves.
+  - Editing a compiled package of the project moves it to the interpreted side.
+  - `--mode interp` uses the interpreter only, `--mode native` builds and restarts (the old
+    behaviour).
+- `gtr dev` holds the address of a program that imports `net/http` (`HTTP_ADDR`, or
+  `dev.addrEnv`), and every instance gets a port of its own:
+  - Changes are looked for before a request is served, so a refresh right after a save
+    waits for the new version instead of getting the old one or *connection refused*.
+  - Broken code, or a program that exits, gets an HTML error page (JSON for
+    `Accept: application/json`) with `file:line` links. The page reloads itself when the
+    next version is ready.
+  - `X-Gtr-Dev-Tier: interp|native` says which tier answered.
+  - Instances are swapped once the new one listens (`dev.swap: "stop-first"` to stop the
+    old one first) and stopped gracefully. On Windows that is `CTRL_BREAK_EVENT` to the
+    instance's process group, where `gtr dev` used to kill it.
+- The `dev` block of `gtr.json`: `mode`, `addr`, `addrEnv`, `proxy`, `swap`, `wait`,
+  `stopTimeout`, `interpret`, `compile`.
+
 ## 0.1.8 — 2026-11-19
 
 ### Changed

@@ -411,9 +411,16 @@ targets in parallel. Archives hold the binary at their root plus `files` (defaul
 `README*`, `LICENSE*`), the layout gtr installs releases from (ADR-0008). In a workspace
 root, `gtr build` builds every member that has a `build` block.
 
-`gtr dev` builds the entry, runs it with the `.env` variables and rebuilds and restarts it
-whenever a Go file, `gtr.json` or `.env` changes, in the package or any workspace member
-(`gtr dev -- --port 8080` passes arguments; a failed build keeps the old process).
+`gtr dev` runs the entry with the `.env` variables and keeps it current whenever a Go file,
+`gtr.json` or `.env` changes, in the package, any workspace member or a `file:` package
+(`gtr dev -- --port 8080` passes arguments). By default (`--mode tiered`, ADR-0013) a change
+runs from source at once in an interpreter (gtr-devhost on ixgo) while `go build` runs in
+the background, and the native build takes over when it is ready. The module being developed
+and the packages you edit run from source; the rest of the project and every dependency are
+compiled into a host program kept in `~/.gtr/dev`. A program that imports `net/http` runs
+behind gtr, which holds its address (`HTTP_ADDR`, `dev.addrEnv`): a request after a save
+waits for the new version, broken code gets an error page with `file:line` links, and the
+`X-Gtr-Dev-Tier` header says which tier answered. `--mode native` only builds and restarts.
 
 ## Test
 

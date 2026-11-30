@@ -40,7 +40,9 @@ Build and test:
                                      Build by the "build" block of gtr.json into
                                      build/<version>/<os>-<arch>/ ({{version}}, {{commit}},
                                      {{date}} in ldflags); --archive: .zip/.tar.gz + SHA256SUMS
-    dev [-- args...]                 Build, run, and rebuild and restart on changes
+    dev [--mode tiered|interp|native] [-- args...]
+                                     Run the package and keep it current: a change runs
+                                     from source at once, go build takes over (ADR-0013)
     test [--unit|--integration|--e2e] [--coverage [--html]] [--watch] [-r]
                                      go test ./... with build tags; the coverage threshold
                                      is "test": {"coverage": 70} in gtr.json
