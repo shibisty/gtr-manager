@@ -302,6 +302,11 @@ func TestTestCoverageThreshold(t *testing.T) {
 
 func TestVersionAndPublish(t *testing.T) {
 	out := project(t, `{"name":"lib","version":"0.1.0"}`)
+	// Not the registry of whoever runs the tests: `gtr login` there would
+	// send the publish to it instead of git.
+	t.Setenv("GTR_HOME", t.TempDir())
+	t.Setenv("GTR_REGISTRY", "")
+	t.Setenv("GTR_REGISTRY_TOKEN", "")
 	wd, _ := os.Getwd()
 	gitTest(t, wd)
 	os.WriteFile("CHANGELOG.md", []byte("# Changelog\n\n## Unreleased\n\n- first\n"), 0o644)

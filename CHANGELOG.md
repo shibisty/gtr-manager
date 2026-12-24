@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- `TestVersionAndPublish` failed on a machine with `gtr login`: it now runs with its own gtr
+  home, so `gtr publish` takes git as in CI.
+
 ## 0.2.1 — 2026-12-24
 
 The release of 0.2.0 (and of 0.1.8 before it) stopped at its tests; 0.2.1 is 0.2.0 with them passing.
