@@ -440,7 +440,7 @@ func TestNewTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := manifest.Load(filepath.Join("drv", manifest.FileName))
-	if m.PeerDependencies["orm"] != "^0.1" || m.DevDependencies["orm"] != "github:shibisty/orm.go" || m.Scripts["test:integration"] == "" {
+	if m.PeerDependencies["orm"] != "^0.1" || m.DevDependencies["orm"] != "^0.2" || m.Scripts["test:integration"] == "" {
 		t.Fatalf("orm-driver gtr.json: %+v", m)
 	}
 	if _, err := os.Stat(filepath.Join("drv", "drv.go")); err != nil {

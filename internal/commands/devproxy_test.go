@@ -242,7 +242,7 @@ func TestDevDetectorFresh(t *testing.T) {
 type exitErr int
 
 func (e exitErr) Error() string { return "exit status" }
-func (e exitErr) ExitCode() int  { return int(e) }
+func (e exitErr) ExitCode() int { return int(e) }
 
 // interpSession: a session with the proxy, at generation 1, whose
 // interpreter instance exits with code (65: it cannot load the code).

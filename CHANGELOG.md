@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-## 0.2.0 — 2026-12-24
+## 0.2.1 — 2026-12-24
+
+The release of 0.2.0 (and of 0.1.8 before it) stopped at its tests; 0.2.1 is 0.2.0 with them passing.
+
+### Fixed
+- `TestNewTemplates` expected the orm-driver template's dev dependency as `github:shibisty/orm.go`;
+  the template takes `orm` from the registry (`^0.2`) since 0.1.8.
+- gofmt in `devproxy_test.go`.
+
+## 0.2.0 — 2026-12-24 (not released)
 
 ### Added
 - `gtr dev` starts changes in an interpreter (ADR-0013). `--mode tiered` (the default):
