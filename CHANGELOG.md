@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-24
+
 ### Added
 - `gtr dev` starts changes in an interpreter (ADR-0013). `--mode tiered` (the default):
   - A change runs from source at once, about half a second in the spike. `go build` runs in
@@ -29,6 +31,14 @@
     instance's process group, where `gtr dev` used to kill it.
 - The `dev` block of `gtr.json`: `mode`, `addr`, `addrEnv`, `proxy`, `swap`, `wait`,
   `stopTimeout`, `interpret`, `compile`.
+- When the interpreter cannot load a change (it rejects some valid code: generics it cannot
+  export, assembly) while `go build` of it runs, requests wait for `go build`'s verdict
+  instead of getting the interpreter's error page. `--mode interp` shows the page.
+- A page's styles, scripts, images and fonts (`Sec-Fetch-Dest`) reuse a snapshot of the
+  watched files younger than 300 ms; navigations, `fetch()` / API calls and clients without
+  `Sec-Fetch-Dest` are checked every time.
+- Windows: the instances are in a job object and end with `gtr dev`, even when it is
+  killed; the host's `go.work` lists its uses relative to its directory.
 
 ## 0.1.8 — 2026-11-19
 
