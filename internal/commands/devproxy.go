@@ -20,7 +20,7 @@ import (
 // get an error page when the newest code cannot run.
 type devProxy struct {
 	wait  time.Duration
-	check func(arrived time.Time) // looks for changed files before a request is served
+	check func(arrived time.Time, asset bool) // looks for changed files before a request is served
 
 	mu      sync.Mutex
 	changed chan struct{} // closed and replaced on every state change
@@ -132,7 +132,7 @@ func (p *devProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.check != nil {
-		p.check(time.Now())
+		p.check(time.Now(), isAsset(r))
 	}
 	deadline := time.NewTimer(p.wait)
 	defer deadline.Stop()
@@ -156,6 +156,19 @@ func (p *devProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// isAsset: a browser loading a page's style, script, image, font or media
+// (Sec-Fetch-Dest). Such requests come in bursts right after the page and
+// may reuse a fresh snapshot; a navigation, a fetch() / API call and a
+// client that sends no Sec-Fetch-Dest (curl, tests) are always checked, so
+// the first of them after a save gets the new version.
+func isAsset(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "style", "script", "image", "font", "audio", "video", "track", "manifest", "object", "embed", "paintworklet", "audioworklet", "sharedworker", "worker", "xslt":
+		return true
+	}
+	return false
 }
 
 // newInstanceProxy forwards to an instance and marks its responses with the
@@ -216,7 +229,7 @@ pre{white-space:pre-wrap;background:#121216;border-radius:6px;padding:12px;overf
 				if it.Col > 0 {
 					pos += ":" + strconv.Itoa(it.Col)
 				}
-				link := "vscode://file/" + filepath.ToSlash(pos)
+				link := "vscode://file/" + strings.TrimPrefix(filepath.ToSlash(pos), "/")
 				fmt.Fprintf(&b, `<a href="%s">%s</a><br>`, html.EscapeString(link), html.EscapeString(pos))
 			}
 			fmt.Fprintf(&b, `<span class="msg">%s</span></li>`, html.EscapeString(it.Msg))

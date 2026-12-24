@@ -414,7 +414,15 @@ func (s *devSession) run(ctx context.Context) error {
 		s.proxy = newDevProxy(s.wait)
 		// A request right after a save must see it: check before serving
 		// (the watcher polls only every 400 ms).
-		s.proxy.check = func(arrived time.Time) { s.det.check(50*time.Millisecond, arrived) }
+		s.proxy.check = func(arrived time.Time, asset bool) {
+			// A page's styles, scripts and images right after it reuse a
+			// fresh snapshot: walking the tree once per asset is slow on
+			// Windows (Defender) with large static folders.
+			if asset && s.det.fresh(devCheckFresh) {
+				return
+			}
+			s.det.check(50*time.Millisecond, arrived)
+		}
 		srv = &http.Server{Handler: s.proxy, ReadHeaderTimeout: 30 * time.Second}
 		go srv.Serve(l)
 		s.logf("serving %s, the program runs behind it (mode %s)", displayURL(l.Addr().String(), s.listen), s.mode)
@@ -484,6 +492,17 @@ type devDetector struct {
 	started  time.Time // when the last check took its snapshot
 	onChange func([]string)
 }
+
+// fresh says whether the last check took its snapshot less than d ago.
+func (d *devDetector) fresh(age time.Duration) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.started.IsZero() && time.Since(d.started) < age
+}
+
+// devCheckFresh: a page's asset skips the check when the last snapshot is
+// younger than this.
+const devCheckFresh = 300 * time.Millisecond
 
 // check returns the files changed since the last check once they settle
 // (unchanged for settle; an editor may write in steps), or nil. A check for
@@ -739,6 +758,7 @@ func (s *devSession) startInstance(tier string, gen int, bin string) {
 		return
 	}
 	inst.cmd = cmd
+	devAdopt(cmd.Process) // Windows: it goes when gtr dev goes, even killed
 	s.alive[inst] = true
 	go func() {
 		inst.err = cmd.Wait()
@@ -822,15 +842,21 @@ func (s *devSession) onExited(inst *devInstance) {
 	if inst.tier == "interp" && code == 65 { // devhost.ExitLoad
 		s.interpGen[inst.gen] = "failed"
 		page := s.interpPage(inst)
-		if s.nativeRun[inst.gen] {
-			s.logf("the interpreter cannot load this code (go build is still running):")
+		building := s.nativeRun[inst.gen]
+		if building {
+			s.logf("the interpreter cannot load this code; waiting for go build:")
+		} else {
+			s.logf("the interpreter cannot load this code:")
 		}
 		for _, it := range page.Items {
 			fmt.Fprintf(Stderr, "  %s\n", itemString(it))
 		}
-		// go build's verdict wins once it is in: it failed (its page is up)
-		// or it serves.
-		if s.proxy != nil && inst.gen == s.gen && s.nativeRun[inst.gen] {
+		// The interpreter rejects some valid code (generics it cannot
+		// export, assembly). While go build of the same code runs, its
+		// verdict decides: it serves, or its own error page goes up, and
+		// requests wait for it meanwhile. The interpreter's page goes up
+		// only when nothing else will answer for this code (--mode interp).
+		if s.proxy != nil && inst.gen == s.gen && !building && !s.nativeAlive(inst.gen) {
 			s.stop(s.proxy.fail(page))
 		}
 		if bin := s.checked[inst.gen]; s.proxy == nil && bin != "" && inst.gen == s.gen {
@@ -942,7 +968,7 @@ func cutGoPos(line string) (string, goPos, bool) {
 }
 
 func exitCode(err error) int {
-	var ee *exec.ExitError
+	var ee interface{ ExitCode() int } // *exec.ExitError
 	if errors.As(err, &ee) {
 		return ee.ExitCode()
 	}
@@ -950,6 +976,16 @@ func exitCode(err error) int {
 		return -1
 	}
 	return 0
+}
+
+// nativeAlive says whether a native instance of gen runs (starting or serving).
+func (s *devSession) nativeAlive(gen int) bool {
+	for inst := range s.alive {
+		if inst.tier == "native" && inst.gen == gen && !inst.stopping {
+			return true
+		}
+	}
+	return false
 }
 
 // stop asks an instance to stop and kills it after stopTimeout.

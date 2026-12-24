@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -94,7 +95,7 @@ func TestDevProxyErrorPage(t *testing.T) {
 		t.Fatalf("previous %v", prev)
 	}
 	code, body, h := get(t, p, "text/html")
-	if code != 500 || !strings.Contains(body, "go build failed") || !strings.Contains(body, "vscode://file//p/main.go:12:3") ||
+	if code != 500 || !strings.Contains(body, "go build failed") || !strings.Contains(body, "vscode://file/p/main.go:12:3") ||
 		!strings.Contains(body, "undefined: x &lt;b&gt;") || h.Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Fatalf("%d %v\n%s", code, h, body)
 	}
@@ -141,7 +142,10 @@ func TestDevProxyChecksBeforeServing(t *testing.T) {
 	p.starting(1)
 	p.serve(backend(t, "native", 1, "old"))
 	checked := 0
-	p.check = func(time.Time) {
+	p.check = func(_ time.Time, asset bool) {
+		if asset {
+			t.Errorf("a request without Sec-Fetch-Dest is no asset")
+		}
 		checked++
 		p.markPending()
 		go func() {
@@ -200,5 +204,89 @@ func TestTailBuffer(t *testing.T) {
 	b.Write([]byte("end"))
 	if s := b.String(); len(s) != tailMax || !strings.HasSuffix(s, "end") {
 		t.Fatalf("len %d", len(s))
+	}
+}
+
+func TestIsAsset(t *testing.T) {
+	cases := map[string]bool{"": false, "document": false, "empty": false, "iframe": false, "style": true, "script": true, "image": true, "font": true}
+	for dest, want := range cases {
+		r := httptest.NewRequest("GET", "http://app.test/", nil)
+		if dest != "" {
+			r.Header.Set("Sec-Fetch-Dest", dest)
+		}
+		if got := isAsset(r); got != want {
+			t.Errorf("Sec-Fetch-Dest %q: %v", dest, got)
+		}
+	}
+}
+
+func TestDevPageLinkHasOneSlash(t *testing.T) {
+	page := renderDevPage(&devPage{Gen: 1, Tier: "native", Title: "x", Items: []devPageItem{{File: "/home/me/app/main.go", Line: 3, Msg: "m"}}})
+	if !strings.Contains(page, `vscode://file/home/me/app/main.go:3`) || strings.Contains(page, "file//") {
+		t.Fatalf("%s", page)
+	}
+}
+
+func TestDevDetectorFresh(t *testing.T) {
+	d := &devDetector{base: map[string]stamp{}}
+	if d.fresh(time.Second) {
+		t.Fatal("never checked yet")
+	}
+	d.check(0, time.Time{})
+	if !d.fresh(time.Second) || d.fresh(0) {
+		t.Fatal("a check just now is fresh for a second, not for zero")
+	}
+}
+
+// exitErr stands for an *exec.ExitError.
+type exitErr int
+
+func (e exitErr) Error() string { return "exit status" }
+func (e exitErr) ExitCode() int  { return int(e) }
+
+// interpSession: a session with the proxy, at generation 1, whose
+// interpreter instance exits with code (65: it cannot load the code).
+func interpSession(t *testing.T) (*devSession, *devInstance) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s := &devSession{p: pkgDir{Dir: t.TempDir()}, proxy: newDevProxy(time.Second), ctx: ctx, gen: 1,
+		alive: map[*devInstance]bool{}, nativeRun: map[int]bool{}, interpGen: map[int]string{}, checked: map[int]string{}, usedBins: map[string]bool{}}
+	s.proxy.starting(1)
+	inst := &devInstance{tier: "interp", gen: 1, out: &tailBuffer{}, err: exitErr(65), report: filepath.Join(t.TempDir(), "none.json")}
+	s.alive[inst] = true
+	return s, inst
+}
+
+func TestDevInterpFailureWaitsForGoBuild(t *testing.T) {
+	s, inst := interpSession(t)
+	s.nativeRun[1] = true // go build of the same code still runs
+	s.onExited(inst)
+	if _, pending, page, _, _ := s.proxy.state(); !pending || page != nil {
+		t.Fatalf("pending %v, page %+v: requests should wait for go build's verdict", pending, page)
+	}
+	// go build fails: its page goes up.
+	s.onBuilt(devEvent{kind: "built", gen: 1, err: exitErr(1), output: "./main.go:3:1: syntax error"})
+	if _, _, page, _, _ := s.proxy.state(); page == nil || page.Tier != "native" {
+		t.Fatalf("page %+v", page)
+	}
+}
+
+func TestDevInterpFailureShownWithoutGoBuild(t *testing.T) {
+	s, inst := interpSession(t) // --mode interp: no go build
+	s.onExited(inst)
+	if _, pending, page, _, _ := s.proxy.state(); pending || page == nil || page.Tier != "interp" {
+		t.Fatalf("pending %v, page %+v", pending, page)
+	}
+}
+
+func TestDevInterpFailureKeepsNativeOfSameGen(t *testing.T) {
+	s, inst := interpSession(t)
+	native := backend(t, "native", 1, "v1") // go build won the race and serves
+	s.alive[native] = true
+	s.proxy.serve(native)
+	s.onExited(inst)
+	if cur, pending, page, _, _ := s.proxy.state(); cur != native || pending || page != nil {
+		t.Fatalf("current %v, pending %v, page %+v", cur, pending, page)
 	}
 }
