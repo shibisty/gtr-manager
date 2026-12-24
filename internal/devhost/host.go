@@ -412,8 +412,16 @@ func hostWork(dir string, e *Engine, p Project) (string, error) {
 	for m, d := range replace {
 		w.Replace[m] = filepath.ToSlash(d)
 	}
-	for i := range w.Use {
-		w.Use[i] = filepath.ToSlash(w.Use[i])
+	// Uses are written relative to the host's directory: go does not clean
+	// an absolute use path, so on Windows "C:/x/host" would not match the
+	// current directory "C:\x\host" ("current directory is contained in a
+	// module that is not one of the workspace modules").
+	for i, u := range w.Use {
+		if rel, err := filepath.Rel(dir, u); err == nil {
+			w.Use[i] = filepath.ToSlash(rel)
+		} else {
+			w.Use[i] = filepath.Clean(u) // another volume
+		}
 	}
 	return string(w.Render()), nil
 }

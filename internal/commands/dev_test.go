@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -68,7 +69,13 @@ func devE2E(t *testing.T, mode, wantTier string) {
 		t.Fatal(err)
 	}
 	t.Setenv("HTTP_ADDR", addr)
-	t.Setenv("GTR_HOME", filepath.Join(t.TempDir(), "home"))
+	// GTR_DEV_TEST_HOME keeps the engine and hosts between runs (the first
+	// install and host build take minutes, longer on Windows).
+	gtrHome := os.Getenv("GTR_DEV_TEST_HOME")
+	if gtrHome == "" {
+		gtrHome = filepath.Join(t.TempDir(), "home")
+	}
+	t.Setenv("GTR_HOME", gtrHome)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runDev(ctx, []string{"--mode", mode}) }()
@@ -90,7 +97,11 @@ func devE2E(t *testing.T, mode, wantTier string) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b), resp.Header.Get("X-Gtr-Dev-Tier")
 	}
-	deadline := time.Now().Add(3 * time.Minute)
+	wait := 3 * time.Minute
+	if mode != "native" {
+		wait = 15 * time.Minute // a cold engine install and host build
+	}
+	deadline := time.Now().Add(wait)
 	for {
 		if code, body, _ := fetch(); code == 200 && body == "v1" {
 			break
@@ -138,6 +149,9 @@ func TestDevTiered(t *testing.T) {
 	}
 	wd, _ := os.Getwd()
 	bin := filepath.Join(t.TempDir(), "gtr-manager")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/gtr-manager")
 	cmd.Dir = filepath.Join(wd, "..", "..")
 	if out, err := cmd.CombinedOutput(); err != nil {
